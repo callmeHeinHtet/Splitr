@@ -1,7 +1,17 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import ReceiptUpload from "@/components/ReceiptUpload";
+import SampleReceipt from "@/components/SampleReceipt";
+import { databaseUrl } from "@/lib/storage";
 
-export default function Home() {
+export default async function Home() {
+  if (!databaseUrl()) {
+    // A build without secrets may later run with storage configured.
+    await connection();
+    if (process.env.VERCEL_ENV === "preview") return <SampleReceipt />;
+    return <main className="m-auto p-6">Splitr is unavailable. Bill storage is not configured.</main>;
+  }
+
   return (
     <main className="min-h-screen flex flex-col px-6 pt-[max(2.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] bg-bg">
       {/* Top bar — small wordmark, off-axis */}

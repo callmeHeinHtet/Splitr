@@ -54,7 +54,9 @@ Open [localhost:3000](http://localhost:3000). Use a fictional receipt for the de
 
 ## Checks and limitations
 
-[GitHub Actions](.github/workflows/ci.yml) runs the calculator tests and `npm run build` on pull requests and pushes to `main`. The build generates the Prisma client and checks TypeScript. Migrations are a separate step.
+[GitHub Actions](.github/workflows/ci.yml) runs the calculator tests and a preview build without database credentials on pull requests and pushes to `main`. The build generates the Prisma client and checks TypeScript. Migrations are a separate step.
+
+Vercel previews without a database show the fictional dinner above. Bill and upload endpoints return HTTP 503. Production deployments require `DATABASE_URL`.
 
 - The [browser’s ownership list](src/lib/ownership.ts) controls which editing tools appear. There is no server-side owner verification. Treat shared links as private and leave sensitive information out of the demo.
 - Each bill has a single currency. The editor recalculates totals from items, tax and tip. Check discounts manually.

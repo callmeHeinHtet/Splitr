@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { getPrisma } from "@/lib/prisma";
+import { storageUnavailable } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -8,6 +9,8 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const prisma = getPrisma();
+  if (!prisma) return storageUnavailable();
   const { id } = await params;
   const bill = await prisma.bill.findUnique({
     where: { id },
@@ -28,6 +31,8 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const prisma = getPrisma();
+  if (!prisma) return storageUnavailable();
   const { id } = await params;
   try {
     // Cascade in schema removes items, participants, and assignments.
@@ -86,6 +91,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const prisma = getPrisma();
+  if (!prisma) return storageUnavailable();
   try {
     const { id } = await params;
     const body = patchSchema.parse(await req.json());

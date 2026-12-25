@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parseReceipt } from "@/lib/ai";
 import { rateLimit } from "@/lib/rate-limit";
+import { databaseUrl, storageUnavailable } from "@/lib/storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
+  if (!databaseUrl()) return storageUnavailable();
+
   // 10 receipts per minute per IP. Stops accidental hammering and keeps
   // the Gemini quota safe if the URL is shared publicly.
   const limit = rateLimit(req, {

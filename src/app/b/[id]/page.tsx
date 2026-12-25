@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { notFound, redirect } from "next/navigation";
+import { getPrisma } from "@/lib/prisma";
 import BillEditor from "./BillEditor";
 
 export default async function BillPage({
@@ -8,6 +8,8 @@ export default async function BillPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const prisma = getPrisma();
+  if (!prisma) redirect("/");
   const bill = await prisma.bill.findUnique({
     where: { id },
     include: {
