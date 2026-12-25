@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import Link from "next/link";
 import { listOwnedBills } from "@/lib/ownership";
 import { formatMoney } from "@/lib/money";
@@ -12,39 +12,36 @@ type HistoryBill = {
   total: number;
   currency: string;
   createdAt: string;
+  hasUnassigned: boolean;
   participants: { id: string; paid: boolean; name: string }[];
 };
 
-export default function HistoryView() {
-  const [loading, setLoading] = useState(true);
-  const [bills, setBills] = useState<HistoryBill[]>([]);
+async function loadBills(signal: AbortSignal): Promise<HistoryBill[]> {
+  const ids = listOwnedBills();
+  if (!ids.length) return [];
 
-  const loadBills = useCallback(async () => {
-    const ids = listOwnedBills();
-    if (ids.length === 0) {
-      setBills([]);
-      setLoading(false);
-      return;
-    }
-    try {
-      const res = await fetch("/api/bills/by-ids", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: ids.slice().reverse() }),
-      });
-      if (!res.ok) throw new Error("fetch failed");
-      const data = await res.json();
-      setBills(data.bills ?? []);
-    } catch {
-      setBills([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const res = await fetch("/api/bills/by-ids", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids: ids.reverse() }),
+    signal,
+  });
+  if (!res.ok) throw new Error("fetch failed");
+  const data = await res.json();
+  return data.bills ?? [];
+}
+
+export default function HistoryView() {
+  const [bills, setBills] = useState<HistoryBill[] | null>(null);
+  const [revision, refresh] = useReducer((value: number) => value + 1, 0);
 
   useEffect(() => {
-    loadBills();
-  }, [loadBills]);
+    const controller = new AbortController();
+    loadBills(controller.signal).catch(() => []).then((result) => {
+      if (!controller.signal.aborted) setBills(result);
+    });
+    return () => controller.abort();
+  }, [revision]);
 
   return (
     <main className="min-h-screen pb-[max(4rem,env(safe-area-inset-bottom))] bg-bg">
@@ -62,7 +59,7 @@ export default function HistoryView() {
       </header>
 
       <div className="max-w-md mx-auto px-5 pt-6 space-y-3">
-        {loading ? (
+        {bills === null ? (
           <div className="text-center text-fg-faint py-16 font-mono text-[11px] uppercase tracking-[0.22em]">
             Loading…
           </div>
@@ -85,7 +82,7 @@ export default function HistoryView() {
           bills.map((bill) => {
             const total = bill.participants.length;
             const paid = bill.participants.filter((p) => p.paid).length;
-            const settled = total > 0 && paid === total;
+            const settled = total > 0 && paid === total && !bill.hasUnassigned;
             const pendingNames = bill.participants
               .filter((p) => !p.paid)
               .map((p) => p.name);
@@ -110,7 +107,7 @@ export default function HistoryView() {
                   </div>
                   <div className="flex items-baseline justify-between text-sm">
                     <div className="text-fg-dim">
-                      {total > 0 ? `${total}-way split` : "No participants"}
+                      {total > 0 ? `${total}-way split` : "Awaiting assignments"}
                     </div>
                     <div className="font-mono text-fg num">
                       {formatMoney(bill.total, bill.currency)}
@@ -153,7 +150,7 @@ export default function HistoryView() {
                     billId={bill.id}
                     variant="compact"
                     redirectTo={null}
-                    onDeleted={() => loadBills()}
+                    onDeleted={refresh}
                   />
                 </div>
               </div>

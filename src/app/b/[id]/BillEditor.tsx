@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { useRouter } from "next/navigation";
 import type { FullBill } from "@/types/bill";
-import { computeSplit } from "@/lib/split";
 import { formatMoney } from "@/lib/money";
 import { isBillOwner } from "@/lib/ownership";
 import DeleteBillButton from "@/components/DeleteBillButton";
@@ -82,6 +81,7 @@ export default function BillEditor({ initialBill }: Props) {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlight = useRef<Promise<void> | null>(null);
   const pendingDirty = useRef(false);
+  const nextTempId = useRef(0);
 
   // Wrapper that always recomputes subtotal/total locally
   const setBill = (
@@ -95,8 +95,6 @@ export default function BillEditor({ initialBill }: Props) {
       return withRecomputedTotals(nextRaw);
     });
   };
-
-  const split = useMemo(() => computeSplit(bill), [bill]);
 
   function scheduleSave() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -192,7 +190,7 @@ export default function BillEditor({ initialBill }: Props) {
   }
 
   function addItem() {
-    const tmpId = `tmp_item_${Math.random().toString(36).slice(2)}`;
+    const tmpId = `tmp_item_${nextTempId.current++}`;
     setBill((b) => ({
       ...b,
       items: [
@@ -212,7 +210,7 @@ export default function BillEditor({ initialBill }: Props) {
 
   function addParticipant(name: string) {
     if (!name.trim()) return;
-    const tmpId = `tmp_p_${Math.random().toString(36).slice(2)}`;
+    const tmpId = `tmp_p_${nextTempId.current++}`;
     setBill((b) => ({
       ...b,
       participants: [
@@ -345,7 +343,6 @@ export default function BillEditor({ initialBill }: Props) {
                 item={it}
                 participants={bill.participants}
                 selectedParticipantId={selectedParticipantId}
-                currency={bill.currency}
                 onPatch={(patch) => patchItem(it.id, patch)}
                 onDelete={() => deleteItem(it.id)}
                 onToggleAssign={(pid) => toggleAssignment(it.id, pid)}
@@ -409,7 +406,7 @@ export default function BillEditor({ initialBill }: Props) {
         <section className="mt-8">
           <div className="flex items-baseline justify-between mb-4">
             <h2 className="font-mono text-[11px] uppercase tracking-[0.24em] text-fg-dim">
-              Who's splitting?
+              Who&apos;s splitting?
             </h2>
             {bill.participants.length > 0 && (
               <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-fg-faint">
@@ -429,7 +426,7 @@ export default function BillEditor({ initialBill }: Props) {
 
           {bill.participants.length > 0 && unassignedCount > 0 && (
             <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.18em] text-warn">
-              {unassignedCount} unassigned · they won't be split
+              {unassignedCount} unassigned · they won&apos;t be split
             </p>
           )}
         </section>
@@ -475,7 +472,7 @@ export default function BillEditor({ initialBill }: Props) {
           </div>
           <DeleteBillButton billId={bill.id} label="Delete this bill" />
           <p className="mt-2 text-[11px] text-fg-faint leading-snug">
-            Removes the bill, all items, and everyone's assignments. Personal
+            Removes the bill, all items, and everyone&apos;s assignments. Personal
             share links stop working immediately.
           </p>
         </section>
@@ -491,7 +488,6 @@ function ItemRow({
   item,
   participants,
   selectedParticipantId,
-  currency,
   onPatch,
   onDelete,
   onToggleAssign,
@@ -499,7 +495,6 @@ function ItemRow({
   item: FullBill["items"][number];
   participants: FullBill["participants"];
   selectedParticipantId: string | null;
-  currency: string;
   onPatch: (
     patch: Partial<{ name: string; price: number; quantity: number }>,
   ) => void;

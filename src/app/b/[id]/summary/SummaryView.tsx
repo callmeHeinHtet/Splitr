@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import type { FullBill } from "@/types/bill";
@@ -9,16 +9,22 @@ import { PAY_PROVIDERS, getProviderInfo, type PayProvider } from "@/lib/pay-link
 import { formatMoney, formatAmount } from "@/lib/money";
 import { isBillOwner } from "@/lib/ownership";
 
+function subscribeToStorage(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
 export default function SummaryView({
   initialBill,
 }: {
   initialBill: FullBill;
 }) {
   const [bill, setBill] = useState<FullBill>(initialBill);
-  const [isOwner, setIsOwner] = useState(false);
-  useEffect(() => {
-    setIsOwner(isBillOwner(initialBill.id));
-  }, [initialBill.id]);
+  const isOwner = useSyncExternalStore(
+    subscribeToStorage,
+    () => isBillOwner(bill.id),
+    () => false,
+  );
   const split = useMemo(() => computeSplit(bill), [bill]);
 
   async function savePayer(
@@ -72,12 +78,11 @@ export default function SummaryView({
     }
   }
 
-  const paidCount = split.participants.filter((p) => p.paid).length;
-  const collected = split.participants
-    .filter((p) => p.paid)
-    .reduce((s, p) => s + p.total, 0);
-  const allPaid =
-    split.participants.length > 0 && paidCount === split.participants.length;
+  const payers = split.participants.filter((p) => p.total > 0);
+  const unpaid = payers.filter((p) => !p.paid);
+  const paidCount = payers.length - unpaid.length;
+  const collected = payers.reduce((s, p) => s + (p.paid ? p.total : 0), 0);
+  const allPaid = unpaid.length === 0 && split.unassignedItemsTotal === 0;
 
   return (
     <main className="min-h-screen pb-[max(4rem,env(safe-area-inset-bottom))] bg-bg">
@@ -113,7 +118,7 @@ export default function SummaryView({
               {bill.restaurant ?? "Bill"}
             </div>
             <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-fg-dim mt-1">
-              {bill.participants.length}-way split
+              {payers.length ? `${payers.length}-way split` : "Awaiting assignments"}
             </div>
           </div>
           <div className="text-right">
@@ -134,14 +139,15 @@ export default function SummaryView({
             </div>
             <div className="text-fg-dim text-sm mt-1">
               {split.unassignedItemNames.slice(0, 3).join(", ")}
-              {split.unassignedItemNames.length > 3 ? "…" : ""} aren't part of
+              {split.unassignedItemNames.length > 3 ? "…" : ""} aren&apos;t part of
               any split.
+              {!payers.length && (bill.tax > 0 || bill.tip > 0) && " Tax and tip are pending."}
             </div>
           </div>
         )}
 
         {/* Paid progress banner */}
-        {split.participants.length > 0 && (
+        {payers.length > 0 && (
           <div
             className={`rounded-2xl px-4 py-3 border ${
               allPaid
@@ -154,17 +160,14 @@ export default function SummaryView({
                 {allPaid ? "Settled" : "Collection progress"}
               </div>
               <div className="font-mono text-xs text-fg-dim">
-                {paidCount} of {split.participants.length} paid
+                {paidCount} of {payers.length} paid
               </div>
             </div>
             <div className="mt-2 h-1.5 rounded-full bg-edge overflow-hidden">
               <div
                 className="h-full bg-accent spring-w"
                 style={{
-                  width:
-                    split.participants.length > 0
-                      ? `${(paidCount / split.participants.length) * 100}%`
-                      : "0%",
+                  width: `${(paidCount / payers.length) * 100}%`,
                 }}
               />
             </div>
@@ -202,10 +205,10 @@ export default function SummaryView({
         )}
 
         {/* Send-to-everyone bulk action — owner only */}
-        {isOwner && split.participants.length > 0 && (
+        {isOwner && unpaid.length > 0 && (
           <SendToEveryone
             billId={bill.id}
-            participants={split.participants}
+            participants={unpaid}
             currency={bill.currency}
             payerName={bill.payerName ?? null}
             restaurant={bill.restaurant ?? null}
@@ -270,7 +273,7 @@ function PayerSetup({
       <div className="paper border border-edge rounded-3xl p-5">
         <div className="flex items-center justify-between mb-1">
           <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-fg-faint">
-            You're getting paid back
+            You&apos;re getting paid back
           </div>
           <button
             onClick={() => setEditing(true)}
@@ -484,10 +487,10 @@ function SendToEveryone({
       <div className="flex items-center justify-between mb-3">
         <div>
           <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-fg-faint">
-            Send to everyone
+            Unpaid shares
           </div>
           <div className="font-display italic text-lg text-fg">
-            One message, all {participants.length} links
+            One message, {participants.length} {participants.length === 1 ? "link" : "links"}
           </div>
         </div>
       </div>
@@ -555,7 +558,7 @@ function ParticipantCard({
         </div>
         <div className="text-right">
           <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-fg-faint">
-            {data.paid ? "Settled" : "Owes"}
+            {data.total <= 0 ? "Nothing to pay" : data.paid ? "Settled" : "Owes"}
           </div>
           <div
             className={`font-display italic text-2xl num transition-colors duration-300 ${
@@ -601,7 +604,7 @@ function ParticipantCard({
         )}
       </ul>
 
-      {!isOwner ? null : data.paid ? (
+      {!isOwner || data.total <= 0 ? null : data.paid ? (
         <div className="flex items-stretch gap-2 pt-1">
           <button
             onClick={() => onTogglePaid(false)}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
+import { computeSplit } from "@/lib/split";
 import { storageUnavailable } from "@/lib/storage";
 
 export const runtime = "nodejs";
@@ -26,14 +27,32 @@ export async function POST(req: NextRequest) {
     const bills = await prisma.bill.findMany({
       where: { id: { in: ids } },
       include: {
-        participants: {
-          select: { id: true, paid: true, name: true },
+        participants: true,
+        items: {
+          select: {
+            id: true, name: true, price: true, quantity: true,
+            assignments: { select: { participantId: true } },
+          },
         },
       },
     });
 
     // Preserve caller order so the most-recently-saved id stays first.
-    const byId = new Map(bills.map((b) => [b.id, b]));
+    // History must count the same diners as the payment screen. Keep line items server-side.
+    const byId = new Map(bills.map((bill) => {
+      const split = computeSplit(bill);
+      return [bill.id, {
+        id: bill.id,
+        restaurant: bill.restaurant,
+        total: bill.total,
+        currency: bill.currency,
+        createdAt: bill.createdAt,
+        hasUnassigned: split.unassignedItemsTotal !== 0,
+        participants: split.participants.filter(p => p.total > 0).map(p => ({
+          id: p.participantId, name: p.participantName, paid: p.paid,
+        })),
+      }] as const;
+    }));
     const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
 
     return NextResponse.json({ bills: ordered });
