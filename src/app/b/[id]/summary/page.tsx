@@ -1,5 +1,5 @@
-import { notFound } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { notFound, redirect } from "next/navigation";
+import { getPrisma } from "@/lib/prisma";
 import SummaryView from "./SummaryView";
 
 export default async function SummaryPage({
@@ -8,6 +8,8 @@ export default async function SummaryPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const prisma = getPrisma();
+  if (!prisma) redirect("/");
   const bill = await prisma.bill.findUnique({
     where: { id },
     include: {

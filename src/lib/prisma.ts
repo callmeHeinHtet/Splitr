@@ -1,17 +1,13 @@
 import { PrismaClient } from "@/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
+import { databaseUrl } from "./storage";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-function makeClient() {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error("DATABASE_URL is not set");
-  }
-
+function makeClient(connectionString: string) {
   // Strip channel_binding param — node-postgres does not support it.
   const cleaned = connectionString.replace(/[?&]channel_binding=[^&]*/g, "");
 
@@ -43,6 +39,9 @@ function makeClient() {
   });
 }
 
-export const prisma = globalForPrisma.prisma ?? makeClient();
-
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+// Route imports during the Next.js build must not open a connection.
+export function getPrisma() {
+  const url = databaseUrl();
+  if (!url) return null;
+  return (globalForPrisma.prisma ??= makeClient(url));
+}

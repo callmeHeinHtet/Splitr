@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { getPrisma } from "@/lib/prisma";
+import { storageUnavailable } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,8 @@ const bodySchema = z.object({
  * (via localStorage), instead of leaking the full bill list to every visitor.
  */
 export async function POST(req: NextRequest) {
+  const prisma = getPrisma();
+  if (!prisma) return storageUnavailable();
   try {
     const { ids } = bodySchema.parse(await req.json());
     if (ids.length === 0) {

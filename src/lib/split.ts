@@ -1,4 +1,11 @@
-import type { FullBill } from "@/types/bill";
+import type { FullBill, FullItem, FullParticipant } from "@/types/bill";
+
+type SplitInput = Pick<FullBill, "subtotal" | "tax" | "tip" | "total"> & {
+  participants: Pick<FullParticipant, "id" | "name" | "payHandle" | "payProvider" | "paid">[];
+  items: (Pick<FullItem, "name" | "price" | "quantity"> & {
+    assignments: { participantId: string }[];
+  })[];
+};
 
 export type ParticipantSplit = {
   participantId: string;
@@ -27,7 +34,7 @@ export type SplitResult = {
  * - Tax and tip are distributed proportionally to each participant's items total.
  * - Floating-point rounding is reconciled at the end so the sum equals the bill total.
  */
-export function computeSplit(bill: FullBill): SplitResult {
+export function computeSplit(bill: SplitInput): SplitResult {
   const participants = bill.participants.map((p) => ({
     participantId: p.id,
     participantName: p.name,

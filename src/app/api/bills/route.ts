@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+import { getPrisma } from "@/lib/prisma";
+import { storageUnavailable } from "@/lib/storage";
 import { parsedReceiptSchema } from "@/types/receipt";
 
 export const runtime = "nodejs";
@@ -10,6 +11,8 @@ const createBillSchema = parsedReceiptSchema.extend({
 });
 
 export async function POST(req: NextRequest) {
+  const prisma = getPrisma();
+  if (!prisma) return storageUnavailable();
   try {
     const json = await req.json();
     const data = createBillSchema.parse(json);
