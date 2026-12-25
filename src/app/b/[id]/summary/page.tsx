@@ -1,24 +1,18 @@
 import { notFound, redirect } from "next/navigation";
-import { getPrisma } from "@/lib/prisma";
+import { readBill } from "@/lib/access";
+import { databaseUrl } from "@/lib/storage";
 import SummaryView from "./SummaryView";
 
 export default async function SummaryPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ share?: string }>;
 }) {
+  if (!databaseUrl()) redirect("/");
   const { id } = await params;
-  const prisma = getPrisma();
-  if (!prisma) redirect("/");
-  const bill = await prisma.bill.findUnique({
-    where: { id },
-    include: {
-      items: { include: { assignments: true } },
-      participants: { include: { assignments: true } },
-    },
-  });
-
-  if (!bill) return notFound();
-
-  return <SummaryView initialBill={bill} />;
+  const result = await readBill(id, (await searchParams).share);
+  if (!result) notFound();
+  const { bill, isOwner, shareToken, legacy } = result;
+  return <SummaryView initialBill={bill} isOwner={isOwner} shareToken={shareToken} legacy={legacy} />;
 }

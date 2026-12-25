@@ -1,26 +1,21 @@
 import { notFound, redirect } from "next/navigation";
-import { getPrisma } from "@/lib/prisma";
+import { readBill } from "@/lib/access";
+import { computeSplit } from "@/lib/split";
+import { databaseUrl } from "@/lib/storage";
 import ParticipantView from "./ParticipantView";
 
 export default async function ParticipantPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ id: string; pid: string }>;
+  searchParams: Promise<{ share?: string }>;
 }) {
+  if (!databaseUrl()) redirect("/");
   const { id, pid } = await params;
-  const prisma = getPrisma();
-  if (!prisma) redirect("/");
-  const bill = await prisma.bill.findUnique({
-    where: { id },
-    include: {
-      items: { include: { assignments: true } },
-      participants: { include: { assignments: true } },
-    },
-  });
-
-  if (!bill) return notFound();
-  const participant = bill.participants.find((p) => p.id === pid);
-  if (!participant) return notFound();
-
-  return <ParticipantView bill={bill} participantId={pid} />;
+  const result = await readBill(id, (await searchParams).share);
+  if (!result) notFound();
+  const me = computeSplit(result.bill).participants.find(p => p.participantId === pid);
+  if (!me) notFound();
+  const { restaurant, currency, payerName, payerProvider, payerHandle } = result.bill;
+  return <ParticipantView bill={{ id, restaurant, currency, payerName, payerProvider, payerHandle }} me={me} />;
 }

@@ -1,9 +1,5 @@
-// Browser-local "I created this bill" tracking. Used to gate edit / mark-paid
-// controls on summary and editor pages so friends opening shared links see
-// a clean, read-only view without needing accounts.
-//
-// Not a security boundary — anyone could write the key by hand. Real
-// permissioning needs auth.
+// Keep the original key so older bills still appear in this browser's history.
+// These IDs are lookup hints only. The server checks the owner session.
 
 const KEY = "splitr.ownedBills";
 
@@ -15,15 +11,6 @@ export function markBillOwned(billId: string) {
     window.localStorage.setItem(KEY, JSON.stringify([...set]));
   } catch {
     /* localStorage unavailable */
-  }
-}
-
-export function isBillOwner(billId: string): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return loadList().includes(billId);
-  } catch {
-    return false;
   }
 }
 

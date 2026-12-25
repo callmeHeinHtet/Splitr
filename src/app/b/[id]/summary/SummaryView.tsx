@@ -1,30 +1,31 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import type { FullBill } from "@/types/bill";
 import { computeSplit } from "@/lib/split";
 import { PAY_PROVIDERS, getProviderInfo, type PayProvider } from "@/lib/pay-links";
 import { formatMoney, formatAmount } from "@/lib/money";
-import { isBillOwner } from "@/lib/ownership";
+import BillAccess from "@/components/BillAccess";
 
-function subscribeToStorage(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  return () => window.removeEventListener("storage", onChange);
+function personalUrl(billId: string, participantId: string, token: string) {
+  return `${window.location.origin}/b/${billId}/p/${participantId}?share=${encodeURIComponent(token)}`;
 }
 
 export default function SummaryView({
   initialBill,
+  isOwner,
+  shareToken: initialToken,
+  legacy,
 }: {
   initialBill: FullBill;
+  isOwner: boolean;
+  shareToken: string | null;
+  legacy: boolean;
 }) {
   const [bill, setBill] = useState<FullBill>(initialBill);
-  const isOwner = useSyncExternalStore(
-    subscribeToStorage,
-    () => isBillOwner(bill.id),
-    () => false,
-  );
+  const [shareToken, setShareToken] = useState(initialToken);
   const split = useMemo(() => computeSplit(bill), [bill]);
 
   async function savePayer(
@@ -43,6 +44,7 @@ export default function SummaryView({
       if (!res.ok) throw new Error("Save failed");
       toast.success("Saved");
     } catch (err) {
+      setBill(bill);
       toast.error(err instanceof Error ? err.message : "Save failed");
     }
   }
@@ -188,6 +190,25 @@ export default function SummaryView({
         {/* Bill-payer setup — owner only */}
         {isOwner && <PayerSetup bill={bill} onSave={savePayer} />}
 
+        {isOwner && shareToken && (
+          <BillAccess
+            billId={bill.id}
+            shareToken={shareToken}
+            legacy={legacy && shareToken === initialToken}
+            onRotate={setShareToken}
+          />
+        )}
+
+        {legacy && !isOwner && (
+          <div className="paper border border-edge rounded-2xl p-4">
+            <h2 className="font-medium text-sm text-fg">Older bill · Read only</h2>
+            <p className="mt-1 text-sm text-fg-dim">
+              Existing links still work. If you created this bill, contact the
+              Splitr operator to verify ownership and request a private recovery link.
+            </p>
+          </div>
+        )}
+
         {/* Friend view banner */}
         {!isOwner && (bill.payerName || bill.payerHandle) && (
           <div className="paper border border-edge rounded-3xl p-5">
@@ -205,9 +226,10 @@ export default function SummaryView({
         )}
 
         {/* Send-to-everyone bulk action — owner only */}
-        {isOwner && unpaid.length > 0 && (
+        {isOwner && shareToken && unpaid.length > 0 && (
           <SendToEveryone
             billId={bill.id}
+            shareToken={shareToken}
             participants={unpaid}
             currency={bill.currency}
             payerName={bill.payerName ?? null}
@@ -220,6 +242,7 @@ export default function SummaryView({
             <ParticipantCard
               key={p.participantId}
               billId={bill.id}
+              shareToken={shareToken}
               data={p}
               currency={bill.currency}
               payerReady={payerReady}
@@ -234,12 +257,14 @@ export default function SummaryView({
         {split.participants.length === 0 && (
           <div className="text-center text-fg-dim py-12">
             No participants yet.{" "}
-            <Link
-              href={`/b/${bill.id}`}
-              className="text-accent underline underline-offset-2"
-            >
-              Go back and add someone.
-            </Link>
+            {isOwner && (
+              <Link
+                href={`/b/${bill.id}`}
+                className="text-accent underline underline-offset-2"
+              >
+                Go back and add someone.
+              </Link>
+            )}
           </div>
         )}
       </div>
@@ -429,20 +454,20 @@ function stripPrefix(handle: string, info: ReturnType<typeof getProviderInfo>) {
 
 function SendToEveryone({
   billId,
+  shareToken,
   participants,
   currency,
   payerName,
   restaurant,
 }: {
   billId: string;
+  shareToken: string;
   participants: ReturnType<typeof computeSplit>["participants"];
   currency: string;
   payerName: string | null;
   restaurant: string | null;
 }) {
   function buildMessage(): string {
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "";
     const headline = restaurant
       ? `Splitr — ${restaurant}`
       : "Splitr — bill split";
@@ -453,7 +478,7 @@ function SendToEveryone({
         : "Tap your name to pay your share:",
       "",
       ...participants.map((p) => {
-        const url = `${origin}/b/${billId}/p/${p.participantId}`;
+        const url = personalUrl(billId, p.participantId, shareToken);
         return `${p.participantName} — ${formatMoney(p.total, currency)} → ${url}`;
       }),
     ];
@@ -518,6 +543,7 @@ function SendToEveryone({
 
 function ParticipantCard({
   billId,
+  shareToken,
   data,
   currency,
   payerReady,
@@ -527,6 +553,7 @@ function ParticipantCard({
   onTogglePaid,
 }: {
   billId: string;
+  shareToken: string | null;
   data: ReturnType<typeof computeSplit>["participants"][number];
   currency: string;
   payerReady: boolean;
@@ -615,16 +642,19 @@ function ParticipantCard({
         </div>
       ) : (
         <div className="space-y-2 pt-1">
-          <SendLinkRow
-            billId={billId}
-            participantId={data.participantId}
-            participantName={data.participantName}
-            amount={data.total}
-            currency={currency}
-            payerReady={payerReady}
-            payerName={payerName}
-            restaurant={restaurant}
-          />
+          {shareToken && (
+            <SendLinkRow
+              billId={billId}
+              shareToken={shareToken}
+              participantId={data.participantId}
+              participantName={data.participantName}
+              amount={data.total}
+              currency={currency}
+              payerReady={payerReady}
+              payerName={payerName}
+              restaurant={restaurant}
+            />
+          )}
           <button
             onClick={() => onTogglePaid(true)}
             className="w-full py-3 rounded-2xl border border-accent/40 text-sm text-accent hover:bg-accent/10 transition"
@@ -639,6 +669,7 @@ function ParticipantCard({
 
 function SendLinkRow({
   billId,
+  shareToken,
   participantId,
   participantName,
   amount,
@@ -648,6 +679,7 @@ function SendLinkRow({
   restaurant,
 }: {
   billId: string;
+  shareToken: string;
   participantId: string;
   participantName: string;
   amount: number;
@@ -656,11 +688,6 @@ function SendLinkRow({
   payerName: string | null;
   restaurant: string | null;
 }) {
-  const personalUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/b/${billId}/p/${participantId}`
-      : "";
-
   const shareTitle = restaurant
     ? `Splitr — ${restaurant}`
     : "Splitr — bill split";
@@ -674,12 +701,13 @@ function SendLinkRow({
   }${restaurant ? ` for ${restaurant}` : ""}. Pay here:`;
 
   async function shareWith(text: string, fallbackToast: string) {
-    const data = { title: shareTitle, text, url: personalUrl };
+    const url = personalUrl(billId, participantId, shareToken);
+    const data = { title: shareTitle, text, url };
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
         await navigator.share(data);
       } else {
-        await navigator.clipboard.writeText(`${text} ${personalUrl}`);
+        await navigator.clipboard.writeText(`${text} ${url}`);
         toast.success(fallbackToast);
       }
     } catch {

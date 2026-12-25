@@ -1,31 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import type { FullBill } from "@/types/bill";
-import { computeSplit } from "@/lib/split";
+import type { ParticipantSplit } from "@/lib/split";
 import { buildPayLink, getProviderInfo, type PayProvider } from "@/lib/pay-links";
 import { formatMoney, formatAmount } from "@/lib/money";
 
 export default function ParticipantView({
   bill,
-  participantId,
+  me,
 }: {
-  bill: FullBill;
-  participantId: string;
+  bill: Pick<FullBill, "id" | "restaurant" | "currency" | "payerName" | "payerHandle" | "payerProvider">;
+  me: ParticipantSplit;
 }) {
-  const split = useMemo(() => computeSplit(bill), [bill]);
-  const me = split.participants.find((p) => p.participantId === participantId);
-
-  if (!me) {
-    return (
-      <main className="min-h-screen bg-bg flex items-center justify-center px-5">
-        <div className="text-fg-dim">This share link is no longer valid.</div>
-      </main>
-    );
-  }
-
   const note = bill.restaurant
     ? `Splitr — ${bill.restaurant}`
     : "Splitr — bill split";
