@@ -8,6 +8,7 @@ import DeleteBillButton from "@/components/DeleteBillButton";
 
 type HistoryBill = {
   id: string;
+  isOwner: boolean;
   restaurant: string | null;
   total: number;
   currency: string;
@@ -17,13 +18,12 @@ type HistoryBill = {
 };
 
 async function loadBills(signal: AbortSignal): Promise<HistoryBill[]> {
-  const ids = listOwnedBills();
-  if (!ids.length) return [];
+  const ids = listOwnedBills().filter((id) => id.length > 0 && id.length <= 64);
 
   const res = await fetch("/api/bills/by-ids", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ids: ids.reverse() }),
+    body: JSON.stringify({ ids: ids.slice(-500).reverse() }),
     signal,
   });
   if (!res.ok) throw new Error("fetch failed");
@@ -33,13 +33,21 @@ async function loadBills(signal: AbortSignal): Promise<HistoryBill[]> {
 
 export default function HistoryView() {
   const [bills, setBills] = useState<HistoryBill[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [revision, refresh] = useReducer((value: number) => value + 1, 0);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadBills(controller.signal).catch(() => []).then((result) => {
-      if (!controller.signal.aborted) setBills(result);
-    });
+    loadBills(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setBills(result);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
     return () => controller.abort();
   }, [revision]);
 
@@ -59,7 +67,14 @@ export default function HistoryView() {
       </header>
 
       <div className="max-w-md mx-auto px-5 pt-6 space-y-3">
-        {bills === null ? (
+        {failed ? (
+          <div role="alert" className="text-center text-fg-dim py-16">
+            <p>Couldn’t load your bills.</p>
+            <button onClick={refresh} className="mt-3 text-accent underline">
+              Try again
+            </button>
+          </div>
+        ) : bills === null ? (
           <div className="text-center text-fg-faint py-16 font-mono text-[11px] uppercase tracking-[0.22em]">
             Loading…
           </div>
@@ -69,7 +84,7 @@ export default function HistoryView() {
               No bills yet
             </div>
             <p className="mt-2 text-sm">
-              Bills you create on this device show up here.
+              Bills you create or recover in this browser show up here.
             </p>
             <Link
               href="/"
@@ -145,14 +160,20 @@ export default function HistoryView() {
                     </div>
                   )}
                 </Link>
-                <div className="px-5 pb-3 flex justify-end">
-                  <DeleteBillButton
-                    billId={bill.id}
-                    variant="compact"
-                    redirectTo={null}
-                    onDeleted={refresh}
-                  />
-                </div>
+                {bill.isOwner ? (
+                  <div className="px-5 pb-3 flex justify-end">
+                    <DeleteBillButton
+                      billId={bill.id}
+                      variant="compact"
+                      redirectTo={null}
+                      onDeleted={refresh}
+                    />
+                  </div>
+                ) : (
+                  <p className="px-5 pb-4 text-xs text-fg-dim">
+                    Read only · Older bill saved in this browser
+                  </p>
+                )}
               </div>
             );
           })

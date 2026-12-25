@@ -3,10 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { useRouter } from "next/navigation";
 import type { FullBill } from "@/types/bill";
 import { formatMoney } from "@/lib/money";
-import { isBillOwner } from "@/lib/ownership";
 import DeleteBillButton from "@/components/DeleteBillButton";
 
 type Props = { initialBill: FullBill };
@@ -54,7 +52,6 @@ function applyIdMap(current: FullBill, idMap: IdMap): FullBill {
 }
 
 export default function BillEditor({ initialBill }: Props) {
-  const router = useRouter();
   // Initial bill comes from the server with whatever the parser stored —
   // recompute totals once so the displayed Total always equals subtotal+tax+tip.
   const [bill, setBillRaw] = useState<FullBill>(() =>
@@ -63,61 +60,47 @@ export default function BillEditor({ initialBill }: Props) {
   const [selectedParticipantId, setSelectedParticipantId] = useState<
     string | null
   >(null);
-  const [saving, setSaving] = useState(false);
-
-  // Friends viewing a shared link shouldn't land on the editor — bounce them
-  // to the read-only summary instead.
-  useEffect(() => {
-    if (!isBillOwner(initialBill.id)) {
-      router.replace(`/b/${initialBill.id}/summary`);
-    }
-  }, [initialBill.id, router]);
+  const [saveState, setSaveState] = useState<"Saved" | "Saving" | "Unsaved">("Saved");
+  const [opening, setOpening] = useState(false);
 
   const billRef = useRef(bill);
-  useEffect(() => {
-    billRef.current = bill;
-  }, [bill]);
-
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlight = useRef<Promise<void> | null>(null);
+  const inFlight = useRef<Promise<boolean> | null>(null);
   const pendingDirty = useRef(false);
   const nextTempId = useRef(0);
 
-  // Wrapper that always recomputes subtotal/total locally
-  const setBill = (
-    update: FullBill | ((prev: FullBill) => FullBill),
-  ) => {
-    setBillRaw((prev) => {
-      const nextRaw =
-        typeof update === "function"
-          ? (update as (p: FullBill) => FullBill)(prev)
-          : update;
-      return withRecomputedTotals(nextRaw);
-    });
-  };
-
-  function scheduleSave() {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => triggerSave(), 350);
+  // A queued save must see newly assigned IDs before React's next render.
+  function setBill(update: (prev: FullBill) => FullBill) {
+    billRef.current = withRecomputedTotals(update(billRef.current));
+    setBillRaw(billRef.current);
   }
 
-  function triggerSave() {
-    if (inFlight.current) {
-      pendingDirty.current = true;
-      return;
-    }
-    pendingDirty.current = false;
-    inFlight.current = save().finally(() => {
-      inFlight.current = null;
-      if (pendingDirty.current) {
+  function scheduleSave() {
+    pendingDirty.current = true;
+    setSaveState("Saving");
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(flushEdits, 350);
+  }
+
+  async function flushEdits() {
+    while (inFlight.current || pendingDirty.current) {
+      if (!inFlight.current) {
+        if (saveTimer.current) clearTimeout(saveTimer.current);
         pendingDirty.current = false;
-        triggerSave();
+        setSaveState("Saving");
+        inFlight.current = save().finally(() => { inFlight.current = null; });
       }
-    });
+      if (!(await inFlight.current)) {
+        pendingDirty.current = true;
+        setSaveState("Unsaved");
+        return false;
+      }
+    }
+    setSaveState("Saved");
+    return true;
   }
 
   async function save() {
-    setSaving(true);
     try {
       const snapshot = billRef.current;
       const payload = {
@@ -154,17 +137,18 @@ export default function BillEditor({ initialBill }: Props) {
       setSelectedParticipantId((prev) =>
         prev && idMap.participants[prev] ? idMap.participants[prev] : prev,
       );
+      return true;
     } catch (err) {
       console.error("[save] failed", err);
       toast.error(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setSaving(false);
+      return false;
     }
   }
 
   useEffect(() => {
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
+      pendingDirty.current = false;
     };
   }, []);
 
@@ -301,9 +285,9 @@ export default function BillEditor({ initialBill }: Props) {
           </span>
           <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-fg-faint">
             <span
-              className={`w-1.5 h-1.5 rounded-full transition-colors ${saving ? "bg-warn anim-pulse-soft" : "bg-fg-faint/50"}`}
+              className={`w-1.5 h-1.5 rounded-full transition-colors ${saveState === "Saved" ? "bg-fg-faint/50" : "bg-warn anim-pulse-soft"}`}
             />
-            {saving ? "Saving" : "Saved"}
+            {saveState}
           </span>
         </div>
       </header>
@@ -434,16 +418,22 @@ export default function BillEditor({ initialBill }: Props) {
         {/* Primary CTA — sits at the end of the editing flow, not stuck to
             the viewport, so it never overlaps the participant input. */}
         <section className="mt-8">
-          <Link
-            href={`/b/${bill.id}/summary`}
-            aria-disabled={noParticipants}
-            onClick={(e) => {
+          <button
+            disabled={opening}
+            aria-disabled={noParticipants || opening}
+            onClick={async () => {
               if (noParticipants) {
-                e.preventDefault();
                 toast.error("Add at least one person first");
+                return;
+              }
+              setOpening(true);
+              if (await flushEdits() && billRef.current.participants.length) {
+                location.assign(`/b/${bill.id}/summary`);
+              } else {
+                setOpening(false);
               }
             }}
-            className={`flex items-center justify-between gap-3 rounded-3xl px-6 py-4 transition shadow-[0_8px_30px_rgba(198,61,28,0.25)] ${
+            className={`flex w-full items-center justify-between gap-3 rounded-3xl px-6 py-4 transition shadow-[0_8px_30px_rgba(198,61,28,0.25)] ${
               noParticipants
                 ? "bg-fg-faint/30 text-fg-faint cursor-not-allowed shadow-none"
                 : "bg-accent text-white hover:brightness-110 active:scale-[0.99]"
@@ -451,7 +441,7 @@ export default function BillEditor({ initialBill }: Props) {
           >
             <div className="text-left">
               <div className="font-display italic text-lg leading-tight">
-                See the split
+                {opening ? "Saving…" : "See the split"}
               </div>
               <div className="text-[11px] opacity-80 font-mono uppercase tracking-[0.18em]">
                 {allItemsAssigned
@@ -462,7 +452,7 @@ export default function BillEditor({ initialBill }: Props) {
               </div>
             </div>
             <ArrowIcon />
-          </Link>
+          </button>
         </section>
 
         {/* Danger zone */}

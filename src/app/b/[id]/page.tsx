@@ -1,4 +1,5 @@
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
+import { ownerFilter } from "@/lib/access";
 import { getPrisma } from "@/lib/prisma";
 import BillEditor from "./BillEditor";
 
@@ -10,8 +11,8 @@ export default async function BillPage({
   const { id } = await params;
   const prisma = getPrisma();
   if (!prisma) redirect("/");
-  const bill = await prisma.bill.findUnique({
-    where: { id },
+  const bill = await prisma.bill.findFirst({
+    where: { AND: [{ id }, await ownerFilter()] },
     include: {
       items: { include: { assignments: true }, orderBy: { name: "asc" } },
       participants: {
@@ -21,7 +22,7 @@ export default async function BillPage({
     },
   });
 
-  if (!bill) return notFound();
+  if (!bill) redirect(`/b/${encodeURIComponent(id)}/summary`);
 
   return <BillEditor initialBill={bill} />;
 }

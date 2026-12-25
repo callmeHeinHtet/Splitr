@@ -12,6 +12,17 @@ jobs:
   test-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: splitr_test
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d splitr_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -28,3 +39,14 @@ jobs:
       - run: npm run build
         env:
           VERCEL_ENV: preview
+      - name: Test bill permissions against a disposable database
+        env:
+          DATABASE_URL: postgresql://postgres:fixture@127.0.0.1:5432/splitr_test
+          TEST_ORIGIN: http://127.0.0.1:32988
+        run: |
+          npx prisma migrate deploy
+          node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 32988 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 12 --retry-connrefused --retry-delay 1 -fsS "$TEST_ORIGIN" >/dev/null
+          node --test tests/integration/ownership.test.mjs

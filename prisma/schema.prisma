@@ -26,6 +26,29 @@ model Bill {
   updatedAt     DateTime      @updatedAt
   items         BillItem[]
   participants  Participant[]
+  access        BillAccess?
+}
+
+// No access row means a pre-upgrade, read-only bill. Creating a new bill
+// and its access record is a single nested write.
+model BillAccess {
+  billId          String      @id
+  bill            Bill        @relation(fields: [billId], references: [id], onDelete: Cascade)
+  shareToken      String
+  legacyLinks     Boolean     @default(false)
+  recoveryHash    String?     @unique
+  recoveryExpires DateTime?
+  owners          BillOwner[]
+}
+
+model BillOwner {
+  billId      String
+  sessionHash String
+  expiresAt   DateTime
+  access      BillAccess @relation(fields: [billId], references: [billId], onDelete: Cascade)
+
+  @@id([billId, sessionHash])
+  @@index([sessionHash, expiresAt])
 }
 
 model BillItem {

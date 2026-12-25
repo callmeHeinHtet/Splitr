@@ -53,11 +53,21 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). Use a fictional receipt for the demo. Uploads go to Gemini and the extracted bill is saved in PostgreSQL.
 
+## Who can edit a bill?
+
+Creating a bill grants this browser a 180-day HttpOnly owner cookie. The server checks each bill against an unexpired grant before showing the editor, saving changes or deleting it. The browser history list can help find older bookmarks. It cannot grant ownership.
+
+- **Guests** can read a split using a group or personal link. Both link types grant read access to that bill. Reset guest links on the summary to invalidate all previous guest URLs.
+- **A second device** can use a private recovery link from the owner’s summary. The link works once, expires in 15 minutes and replaces the previous recovery link. The original device keeps its access. Send this link only to a trusted device.
+- **Older bills** retain their original read-only URLs. An operator must verify the original creator independently before issuing a private recovery link. A bill ID or shared link alone is insufficient. From a private terminal with the database connection set, run `node scripts/issue-recovery.mjs BILL_ID https://your-splitr-host.example --verified`. Keep the output private. The owner can reset old guest URLs after recovery.
+
+Run migrations as the database owner. The application connects directly to PostgreSQL. Row-level security blocks direct browser access via Supabase’s Data API.
+
 ## Checks and limitations
 
 [GitHub Actions](.github/workflows/ci.yml) runs tests, ESLint with zero warnings allowed and a preview build without database credentials on pull requests and pushes to `main`. The build generates the Prisma client and checks TypeScript. Migrations are a separate step.
 
 Vercel previews without a database show the fictional dinner above. Bill and upload endpoints return HTTP 503. Production deployments require `DATABASE_URL`.
 
-- The [browser’s ownership list](src/lib/ownership.ts) controls which editing tools appear. There is no server-side owner verification. Treat shared links as private and leave sensitive information out of the demo.
+- [Ownership tests](tests/integration/ownership.test.mjs) run against a temporary PostgreSQL service in CI. They cover expired sessions, guest permissions, recovery races and legacy links.
 - Each bill has a single currency. The editor recalculates totals from items, tax and tip. Check discounts manually.

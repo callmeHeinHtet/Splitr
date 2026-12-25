@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { forbidden, legacyFilter, ownerFilter, sameOrigin } from "@/lib/access";
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
 import { computeSplit } from "@/lib/split";
@@ -11,21 +12,20 @@ const bodySchema = z.object({
 });
 
 /**
- * Returns bills matching the given ids, in the order requested.
- * Used by the history page to fetch only bills the browser claims to own
- * (via localStorage), instead of leaking the full bill list to every visitor.
+ * Browser IDs are only hints for old read-only bookmarks.
  */
 export async function POST(req: NextRequest) {
   const prisma = getPrisma();
   if (!prisma) return storageUnavailable();
+  if (!sameOrigin(req)) return forbidden();
   try {
     const { ids } = bodySchema.parse(await req.json());
-    if (ids.length === 0) {
-      return NextResponse.json({ bills: [] });
-    }
-
+    const owner = await ownerFilter();
+    const owned = await prisma.bill.findMany({ where: owner, select: { id: true } });
+    const ownedIds = new Set(owned.map(bill => bill.id));
     const bills = await prisma.bill.findMany({
-      where: { id: { in: ids } },
+      where: { OR: [owner, { AND: [legacyFilter, { id: { in: ids } }] }] },
+      orderBy: { createdAt: "desc" },
       include: {
         participants: true,
         items: {
@@ -37,12 +37,12 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Preserve caller order so the most-recently-saved id stays first.
     // History must count the same diners as the payment screen. Keep line items server-side.
-    const byId = new Map(bills.map((bill) => {
+    const ordered = bills.map((bill) => {
       const split = computeSplit(bill);
-      return [bill.id, {
+      return {
         id: bill.id,
+        isOwner: ownedIds.has(bill.id),
         restaurant: bill.restaurant,
         total: bill.total,
         currency: bill.currency,
@@ -51,9 +51,8 @@ export async function POST(req: NextRequest) {
         participants: split.participants.filter(p => p.total > 0).map(p => ({
           id: p.participantId, name: p.participantName, paid: p.paid,
         })),
-      }] as const;
-    }));
-    const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+      };
+    });
 
     return NextResponse.json({ bills: ordered });
   } catch (err) {

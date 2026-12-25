@@ -20,6 +20,7 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
+  referrer: "no-referrer",
   title: "Splitr — split a bill in 30 seconds",
   description: "Snap a bill, tag who had what, send pay links.",
   applicationName: "Splitr",

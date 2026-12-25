@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { forbidden, missing, ownerFilter, sameOrigin } from "@/lib/access";
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
 import { storageUnavailable } from "@/lib/storage";
@@ -12,8 +13,8 @@ export async function GET(
   const prisma = getPrisma();
   if (!prisma) return storageUnavailable();
   const { id } = await params;
-  const bill = await prisma.bill.findUnique({
-    where: { id },
+  const bill = await prisma.bill.findFirst({
+    where: { AND: [{ id }, await ownerFilter()] },
     include: {
       items: { include: { assignments: true } },
       participants: { include: { assignments: true } },
@@ -24,30 +25,23 @@ export async function GET(
     return NextResponse.json({ error: "Bill not found" }, { status: 404 });
   }
 
-  return NextResponse.json(bill);
+  return NextResponse.json(bill, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const prisma = getPrisma();
   if (!prisma) return storageUnavailable();
+  if (!sameOrigin(req)) return forbidden();
   const { id } = await params;
   try {
     // Cascade in schema removes items, participants, and assignments.
-    await prisma.bill.delete({ where: { id } });
+    const result = await prisma.bill.deleteMany({ where: { AND: [{ id }, await ownerFilter()] } });
+    if (!result.count) return missing();
     return NextResponse.json({ ok: true });
   } catch (err) {
-    // Prisma throws P2025 when the row doesn't exist — treat it as success
-    // since the caller's intent (the bill is gone) is satisfied.
-    if (
-      err instanceof Error &&
-      "code" in err &&
-      (err as { code?: string }).code === "P2025"
-    ) {
-      return NextResponse.json({ ok: true });
-    }
     console.error("[/api/bills/[id] DELETE] error", err);
     return NextResponse.json(
       { error: "Failed to delete bill" },
@@ -93,24 +87,22 @@ export async function PATCH(
 ) {
   const prisma = getPrisma();
   if (!prisma) return storageUnavailable();
+  if (!sameOrigin(req)) return forbidden();
   try {
     const { id } = await params;
+    const owner = await ownerFilter();
     const body = patchSchema.parse(await req.json());
-
-    const existing = await prisma.bill.findUnique({
-      where: { id },
-      include: { items: true, participants: true },
-    });
-    if (!existing) {
-      return NextResponse.json({ error: "Bill not found" }, { status: 404 });
-    }
 
     // Maps of incoming id (real or tmp_) → real DB id (scoped outside tx so we can return them)
     const participantIdMap = new Map<string, string>();
     const itemIdMap = new Map<string, string>();
 
-    await prisma.$transaction(
+    const saved = await prisma.$transaction(
       async (tx) => {
+      const existing = await tx.bill.findFirst({
+        where: { AND: [{ id }, owner] }, select: { tax: true, tip: true },
+      });
+      if (!existing) return false;
       // Update top-level
       if (
         body.restaurant !== undefined ||
@@ -285,9 +277,11 @@ export async function PATCH(
           },
         });
       }
+      return true;
       },
       { timeout: 30000, maxWait: 10000 },
     );
+    if (!saved) return missing();
 
     const fresh = await prisma.bill.findUnique({
       where: { id },
