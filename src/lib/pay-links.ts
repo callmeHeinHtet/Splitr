@@ -63,9 +63,11 @@ export function buildPayLink(opts: {
   note?: string;
 }): string | null {
   const { provider, handle, amount, note = "" } = opts;
-  if (!provider || !handle) return null;
+  if (!provider || !handle || !Number.isFinite(amount) || amount <= 0) return null;
   const cleaned = handle.replace(/^@/, "").trim();
   const amt = amount.toFixed(2);
+  // Use the manual payment instructions if a two-decimal link would change the bill.
+  if (Number(amt) !== amount) return null;
   const enc = encodeURIComponent(note);
   switch (provider) {
     case "venmo":

@@ -136,7 +136,9 @@ export default function ParticipantView({
 
         {/* Pay action */}
         <div className="space-y-2">
-          {payLink ? (
+          {me.total <= 0 ? (
+            <p className="text-center text-fg-dim text-sm py-2">Nothing to pay.</p>
+          ) : payLink ? (
             <a
               href={payLink}
               target="_blank"
@@ -162,7 +164,7 @@ export default function ParticipantView({
             </div>
           ) : (
             <div className="text-center text-fg-faint text-sm italic py-2">
-              {payerName} hasn't set up a payment method yet.
+              {payerName} hasn&apos;t set up a payment method yet.
             </div>
           )}
 
